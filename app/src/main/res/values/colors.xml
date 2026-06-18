@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="brand_primary">#18181B</color>
+    <color name="brand_primary_dark">#09090B</color>
+    <color name="brand_secondary">#52525B</color>
+    <color name="brand_accent">#2563EB</color>
+    <color name="danger">#B91C1C</color>
+    <color name="app_background">#FAFAFA</color>
+    <color name="card_surface">#FFFFFFFF</color>
+    <color name="card_stroke">#E4E4E7</color>
+    <color name="icon_surface">#F4F4F5</color>
+    <color name="text_primary">#18181B</color>
+    <color name="text_secondary">#52525B</color>
+    <color name="text_tertiary">#71717A</color>
+    <color name="minimal_line">#D4D4D8</color>
+    <color name="minimal_muted">#F4F4F5</color>
+    <color name="minimal_ripple">#1A18181B</color>
+    <color name="black">#FF000000</color>
+    <color name="white">#FFFFFFFF</color>
+</resources>

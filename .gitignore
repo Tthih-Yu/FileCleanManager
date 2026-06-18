@@ -1,0 +1,45 @@
+# Local machine and IDE files
+.DS_Store
+*.iml
+.idea/
+.vscode/
+local.properties
+
+# Gradle / Android build outputs
+.gradle/
+.kotlin/
+**/build/
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Android release artifacts
+app/release/
+*.apk
+*.aab
+*.ap_
+*.idsig
+*.mapping
+
+# Signing keys and local secrets
+release-key/
+*.jks
+*.keystore
+*.p12
+*.pem
+*.key
+*.env
+
+# CleanWin build outputs
+CleanWin/dist/
+CleanWin/bin/
+CleanWin/obj/
+
+# Windows / .NET temporary files
+*.user
+*.suo
+*.cache
+*.log
+
+# Local scratch media
+inco.png

@@ -111,9 +111,18 @@ namespace CleanWin
             long totalBytes = sortedFiles.Sum(f => f.SizeBytes);
 
             ReportStage(onProgress, sortedFiles.Count, "整理分类", 86);
-            List<DuplicateFileGroup> duplicateGroups = new List<DuplicateFileGroup>();
-            List<ImageSimilarityGroup> imageSimilarityGroups = new List<ImageSimilarityGroup>();
-            List<ScannedFile> lowResolutionImages = new List<ScannedFile>();
+            List<DuplicateFileGroup> duplicateGroups = options.ScanDuplicateFiles
+                ? BuildDuplicateGroups(sortedFiles, onProgress)
+                : new List<DuplicateFileGroup>();
+            List<ImageQualityInfo> imageQuality = options.ScanImageQuality
+                ? BuildImageQuality(sortedFiles, onProgress)
+                : new List<ImageQualityInfo>();
+            List<ImageSimilarityGroup> imageSimilarityGroups = options.ScanImageQuality
+                ? BuildImageSimilarityGroups(imageQuality)
+                : new List<ImageSimilarityGroup>();
+            List<ScannedFile> lowResolutionImages = options.ScanImageQuality
+                ? BuildLowResolutionImages(imageQuality, imageSimilarityGroups)
+                : new List<ScannedFile>();
 
             ReportStage(onProgress, sortedFiles.Count, "统计目录和清理建议", 94);
             List<ApkFileInfo> apkFiles = BuildApkInfo(sortedFiles);
@@ -122,10 +131,12 @@ namespace CleanWin
             List<EnvironmentUsageInfo> environmentUsages = BuildEnvironmentUsages(sortedFiles, directoryStats);
             List<AppCleanupGroup> appCleanupGroups = BuildAppCleanupGroups(sortedFiles);
             List<RuleMatchGroup> ruleMatchGroups = BuildRuleMatchGroups(sortedFiles);
-            List<EmptyDirectoryInfo> emptyDirectories = new List<EmptyDirectoryInfo>();
+            List<EmptyDirectoryInfo> emptyDirectories = BuildEmptyDirectories(options);
             List<ResidualDirectoryInfo> residualDirectories = BuildResidualDirectories(directoryStats);
-            List<HardLinkGroup> hardLinkGroups = new List<HardLinkGroup>();
-            List<RecycleEntry> recycleEntries = new List<RecycleEntry>();
+            List<HardLinkGroup> hardLinkGroups = options.ScanHardLinks
+                ? BuildHardLinkGroups(sortedFiles)
+                : new List<HardLinkGroup>();
+            List<RecycleEntry> recycleEntries = RecycleEntries();
 
             ScanReport report = new ScanReport
             {
@@ -148,7 +159,7 @@ namespace CleanWin
                 RecycleEntries = recycleEntries,
                 ScannedAt = DateTimeOffset.Now.ToUnixTimeMillisecondsCompat()
             };
-            report.CleanupSuggestions = new List<CleanupSuggestion>();
+            report.CleanupSuggestions = BuildCleanupSuggestions(report);
             return report;
         }
 

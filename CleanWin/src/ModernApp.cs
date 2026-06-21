@@ -46,6 +46,9 @@ namespace CleanWin
         private TextBox _extensionBox;
         private CheckBox _allDrivesCheck;
         private CheckBox _extensionOnlyCheck;
+        private CheckBox _duplicateCheck;
+        private CheckBox _imageQualityCheck;
+        private CheckBox _hardLinkCheck;
         private Button _scanButton;
         private Button _addRootButton;
         private Button _removeRootButton;
@@ -75,6 +78,8 @@ namespace CleanWin
         private TextBlock _pieValue;
         private ProgressBar _progress;
         private DataGrid _fileGrid;
+        private DataGrid _suggestionGrid;
+        private DataGrid _cleanupFileGrid;
         private DataGrid _directoryGrid;
         private DataGrid _softwareGrid;
         private DataGrid _environmentGrid;
@@ -82,6 +87,9 @@ namespace CleanWin
         private StackPanel _pieLegend;
         private TabControl _tabs;
         private TabItem _categoryTab;
+        private TabItem _cleanupTab;
+        private TabItem _pieTab;
+        private TabItem _directoryTab;
         private TabItem _softwareTab;
         private TabItem _environmentTab;
 
@@ -215,6 +223,9 @@ namespace CleanWin
             _allDrivesCheck = ModernCheck(UiText("allDrives"));
             _allDrivesCheck.IsChecked = _defaultAllDrives;
             _extensionOnlyCheck = ModernCheck(UiText("extensionOnly"));
+            _duplicateCheck = ModernCheck(UiText("duplicateAnalysis"));
+            _imageQualityCheck = ModernCheck(UiText("imageAnalysis"));
+            _hardLinkCheck = ModernCheck(UiText("hardLinkAnalysis"));
             _extensionBox = ModernTextBox(UiText("extensionHint"));
             _extensionBox.Margin = new Thickness(0, 4, 0, 16);
             _extensionBox.TextChanged += delegate { RefreshFiles(); };
@@ -223,6 +234,9 @@ namespace CleanWin
             scanArea.Children.Add(_allDrivesCheck);
             scanArea.Children.Add(_extensionOnlyCheck);
             scanArea.Children.Add(_extensionBox);
+            scanArea.Children.Add(_duplicateCheck);
+            scanArea.Children.Add(_imageQualityCheck);
+            scanArea.Children.Add(_hardLinkCheck);
 
             StackPanel statusPanel = new StackPanel();
             Grid.SetRow(statusPanel, 3);
@@ -267,6 +281,7 @@ namespace CleanWin
             main.Children.Add(_tabs);
 
             BuildCategoryTab();
+            BuildCleanupTab();
             BuildPieTab();
             BuildDirectoryTab();
             BuildSoftwareTab();
@@ -350,7 +365,8 @@ namespace CleanWin
             if (e.Key == Key.Escape)
             {
                 SelectVisibleFiles(false);
-                if (_fileGrid != null) _fileGrid.SelectedItems.Clear();
+                DataGrid grid = ActiveFileGrid();
+                if (grid != null) grid.SelectedItems.Clear();
                 UpdateSelectionText();
                 e.Handled = true;
                 return;
@@ -372,7 +388,7 @@ namespace CleanWin
         {
             TabItem item = _tabs == null ? null : _tabs.SelectedItem as TabItem;
             if (item == null) return;
-            if (Object.ReferenceEquals(item, _categoryTab)) RevealSelectedFile();
+            if (Object.ReferenceEquals(item, _categoryTab) || Object.ReferenceEquals(item, _cleanupTab)) RevealSelectedFile();
             else if (Object.ReferenceEquals(item, _softwareTab)) OpenSelectedSoftware();
             else if (Object.ReferenceEquals(item, _environmentTab)) OpenSelectedEnvironment();
             else OpenSelectedDirectory();
@@ -382,7 +398,7 @@ namespace CleanWin
         {
             TabItem item = _tabs == null ? null : _tabs.SelectedItem as TabItem;
             if (item == null) return;
-            if (Object.ReferenceEquals(item, _categoryTab))
+            if (Object.ReferenceEquals(item, _categoryTab) || Object.ReferenceEquals(item, _cleanupTab))
             {
                 List<FileRow> rows = SelectedFileRows();
                 if (rows.Count == 0) return;
@@ -559,9 +575,45 @@ namespace CleanWin
             _tabs.Items.Add(tab);
         }
 
+        private void BuildCleanupTab()
+        {
+            TabItem tab = new TabItem { Header = UiText("tabCleanup") };
+            _cleanupTab = tab;
+            Grid layout = new Grid { Margin = new Thickness(0, 14, 0, 0) };
+            layout.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(360), MinWidth = 280, MaxWidth = 580 });
+            layout.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(8) });
+            layout.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MinWidth = 520 });
+            tab.Content = layout;
+
+            Border suggestionPanel = PanelBorder(_surfaceBrush, 8, new Thickness(1));
+            _suggestionGrid = CreateGrid();
+            _suggestionGrid.SelectionMode = DataGridSelectionMode.Single;
+            _suggestionGrid.SelectionChanged += delegate { RefreshCleanupFiles(); };
+            _suggestionGrid.MouseDoubleClick += delegate { RefreshCleanupFiles(); };
+            suggestionPanel.Child = _suggestionGrid;
+            layout.Children.Add(suggestionPanel);
+
+            GridSplitter splitter = VerticalSplitter();
+            Grid.SetColumn(splitter, 1);
+            layout.Children.Add(splitter);
+
+            Border filePanel = PanelBorder(_surfaceBrush, 8, new Thickness(1));
+            Grid.SetColumn(filePanel, 2);
+            _cleanupFileGrid = CreateGrid();
+            _cleanupFileGrid.MouseDoubleClick += delegate { RevealSelectedFile(); };
+            _cleanupFileGrid.SelectionChanged += FileGridSelectionChanged;
+            _cleanupFileGrid.PreviewMouseRightButtonDown += SelectRowOnRightClick;
+            _cleanupFileGrid.ContextMenu = BuildFileMenu();
+            filePanel.Child = _cleanupFileGrid;
+            layout.Children.Add(filePanel);
+
+            _tabs.Items.Add(tab);
+        }
+
         private void BuildPieTab()
         {
             TabItem tab = new TabItem { Header = UiText("tabPie") };
+            _pieTab = tab;
             Border panel = PanelBorder(_surfaceBrush, 8, new Thickness(1));
             panel.Margin = new Thickness(0, 14, 0, 0);
             panel.Padding = new Thickness(24);
@@ -643,6 +695,7 @@ namespace CleanWin
         private void BuildDirectoryTab()
         {
             TabItem tab = new TabItem { Header = UiText("tabDirectories") };
+            _directoryTab = tab;
             Border panel = PanelBorder(_surfaceBrush, 8, new Thickness(1));
             panel.Margin = new Thickness(0, 14, 0, 0);
             _directoryGrid = CreateGrid();
@@ -784,13 +837,17 @@ namespace CleanWin
 
         private void ConfigureColumns()
         {
-            _fileGrid.Columns.Clear();
-            AddCheckColumn(_fileGrid, "Selected");
-            AddColumn(_fileGrid, UiText("colName"), "Name", 2.0);
-            AddColumn(_fileGrid, UiText("colSize"), "Size", 0.7);
-            AddColumn(_fileGrid, UiText("colCategory"), "Category", 0.9);
-            AddColumn(_fileGrid, UiText("colModified"), "Modified", 1.0);
-            AddColumn(_fileGrid, UiText("colPath"), "Path", 3.2);
+            ConfigureFileColumns(_fileGrid);
+            ConfigureFileColumns(_cleanupFileGrid);
+
+            if (_suggestionGrid != null)
+            {
+                _suggestionGrid.Columns.Clear();
+                AddColumn(_suggestionGrid, UiText("colSuggestion"), "Title", 1.1);
+                AddColumn(_suggestionGrid, UiText("colFiles"), "Count", 0.5);
+                AddColumn(_suggestionGrid, UiText("colUsage"), "Size", 0.7);
+                AddColumn(_suggestionGrid, UiText("colDescription"), "Description", 1.8);
+            }
 
             _directoryGrid.Columns.Clear();
             AddColumn(_directoryGrid, UiText("colDirectory"), "Path", 3.4);
@@ -815,6 +872,18 @@ namespace CleanWin
             AddColumn(_environmentGrid, UiText("colAttribute"), "CacheLabel", 0.6);
             AddColumn(_environmentGrid, UiText("colAdvice"), "Advice", 1.2);
             AddColumn(_environmentGrid, UiText("colLocation"), "Path", 2.6);
+        }
+
+        private void ConfigureFileColumns(DataGrid grid)
+        {
+            if (grid == null) return;
+            grid.Columns.Clear();
+            AddCheckColumn(grid, "Selected");
+            AddColumn(grid, UiText("colName"), "Name", 2.0);
+            AddColumn(grid, UiText("colSize"), "Size", 0.7);
+            AddColumn(grid, UiText("colCategory"), "Category", 0.9);
+            AddColumn(grid, UiText("colModified"), "Modified", 1.0);
+            AddColumn(grid, UiText("colPath"), "Path", 3.2);
         }
 
         private void AddCheckColumn(DataGrid grid, string path)
@@ -1119,9 +1188,9 @@ namespace CleanWin
         {
             ScanOptions options = new ScanOptions();
             options.ScanAllFixedDrives = _allDrivesCheck.IsChecked == true;
-            options.ScanDuplicateFiles = false;
-            options.ScanImageQuality = false;
-            options.ScanHardLinks = false;
+            options.ScanDuplicateFiles = _duplicateCheck.IsChecked == true;
+            options.ScanImageQuality = _imageQualityCheck.IsChecked == true;
+            options.ScanHardLinks = _hardLinkCheck.IsChecked == true;
             options.CustomExtensionsOnly = _extensionOnlyCheck.IsChecked == true;
             foreach (object item in _rootList.Items)
             {
@@ -1183,6 +1252,7 @@ namespace CleanWin
             _totalSizeText.Text = _report.TotalBytes.FormatBytes();
             _categoryCountText.Text = _report.Summaries.Count(s => s.FileCount > 0).ToString();
             RefreshCategoryList();
+            RefreshSuggestions();
             RefreshFiles();
             _pieRootPath = "";
             RenderPie();
@@ -1196,6 +1266,7 @@ namespace CleanWin
         private void RefreshSearchDependentViews()
         {
             RefreshFiles();
+            RefreshSuggestions();
             RenderDirectories();
             RenderSoftware();
             RenderEnvironments();
@@ -1256,6 +1327,58 @@ namespace CleanWin
             _fileGrid.ItemsSource = rows;
             UpdateSelectionText();
             SetStatus(String.Format(UiText("showingRows"), rows.Count.ToString("N0")));
+        }
+
+        private void RefreshSuggestions()
+        {
+            if (_suggestionGrid == null) return;
+            int selectedIndex = _suggestionGrid.SelectedIndex;
+            string query = SearchQuery();
+            IEnumerable<CleanupSuggestion> source = _report.CleanupSuggestions;
+            if (query.Length > 0)
+            {
+                source = source.Where(s =>
+                    ((s.Title ?? "") + " " + (s.Description ?? "") + " " + String.Join(" ", s.Files.Take(40).Select(f => f.Path).ToArray()))
+                        .ToLowerInvariant()
+                        .Contains(query));
+            }
+
+            List<SuggestionRow> rows = source
+                .OrderByDescending(s => s.SizeBytes)
+                .Select(s => new SuggestionRow(s))
+                .ToList();
+            _suggestionGrid.ItemsSource = rows;
+            if (selectedIndex >= 0 && selectedIndex < rows.Count)
+            {
+                _suggestionGrid.SelectedIndex = selectedIndex;
+            }
+            else if (rows.Count > 0)
+            {
+                _suggestionGrid.SelectedIndex = 0;
+            }
+            else
+            {
+                RefreshCleanupFiles();
+            }
+            RefreshCleanupFiles();
+        }
+
+        private void RefreshCleanupFiles()
+        {
+            if (_cleanupFileGrid == null) return;
+            SuggestionRow row = _suggestionGrid == null ? null : _suggestionGrid.SelectedItem as SuggestionRow;
+            IEnumerable<ScannedFile> source = row == null ? new List<ScannedFile>() : row.Suggestion.Files;
+            string query = SearchQuery();
+            if (query.Length > 0)
+            {
+                source = source.Where(f => f.SearchText.Contains(query));
+            }
+            _cleanupFileGrid.ItemsSource = source
+                .OrderByDescending(f => f.SizeBytes)
+                .Take(ResultLimit)
+                .Select(f => new FileRow(f))
+                .ToList();
+            UpdateSelectionText();
         }
 
         private void RenderDirectories()
@@ -1668,14 +1791,15 @@ namespace CleanWin
 
         private void SelectVisibleFiles(bool selected)
         {
-            if (_fileGrid == null) return;
+            DataGrid grid = ActiveFileGrid();
+            if (grid == null) return;
             if (selected)
             {
-                _fileGrid.SelectAll();
+                grid.SelectAll();
             }
             else
             {
-                _fileGrid.UnselectAll();
+                grid.UnselectAll();
                 _fileSelectionAnchorIndex = -1;
             }
             UpdateSelectionText();
@@ -1841,8 +1965,16 @@ namespace CleanWin
 
         private List<FileRow> SelectedFileRows()
         {
-            if (_fileGrid == null) return new List<FileRow>();
-            return _fileGrid.SelectedItems.Cast<object>().Select(item => item as FileRow).Where(row => row != null).ToList();
+            DataGrid grid = ActiveFileGrid();
+            if (grid == null) return new List<FileRow>();
+            return grid.SelectedItems.Cast<object>().Select(item => item as FileRow).Where(row => row != null).ToList();
+        }
+
+        private DataGrid ActiveFileGrid()
+        {
+            TabItem item = _tabs == null ? null : _tabs.SelectedItem as TabItem;
+            if (item != null && Object.ReferenceEquals(item, _cleanupTab)) return _cleanupFileGrid;
+            return _fileGrid;
         }
 
         private DirectoryRow SelectedDirectoryRow()
@@ -1878,12 +2010,12 @@ namespace CleanWin
         {
             if (_tabs == null || _openButton == null) return;
             TabItem item = _tabs.SelectedItem as TabItem;
-            bool category = item != null && Object.ReferenceEquals(item, _categoryTab);
-            _openButton.IsEnabled = category;
-            _revealButton.IsEnabled = category;
-            _trashButton.IsEnabled = category;
-            _selectVisibleButton.IsEnabled = category;
-            _clearSelectionButton.IsEnabled = category;
+            bool fileTab = item != null && (Object.ReferenceEquals(item, _categoryTab) || Object.ReferenceEquals(item, _cleanupTab));
+            _openButton.IsEnabled = fileTab;
+            _revealButton.IsEnabled = fileTab;
+            _trashButton.IsEnabled = fileTab;
+            _selectVisibleButton.IsEnabled = fileTab;
+            _clearSelectionButton.IsEnabled = fileTab;
             UpdateSelectionText();
         }
 
@@ -1933,6 +2065,7 @@ namespace CleanWin
                 .Select(g => new CategorySummary { Category = g.Key, FileCount = g.Count(), SizeBytes = g.Sum(f => f.SizeBytes) })
                 .OrderBy(s => FileCategoryInfo.Title(s.Category))
                 .ToList();
+            ApplySuggestionDelta(removed);
             ApplyDirectoryDelta(deletedFiles);
             ApplyUsageDelta(deletedFiles);
 
@@ -1940,12 +2073,34 @@ namespace CleanWin
             _totalSizeText.Text = _report.TotalBytes.FormatBytes();
             _categoryCountText.Text = _report.Summaries.Count(s => s.FileCount > 0).ToString();
             RefreshCategoryList();
+            RefreshSuggestions();
             RefreshFiles();
             RenderPie();
             RenderDirectories();
             RenderSoftware();
             RenderEnvironments();
             UpdateSelectionText();
+        }
+
+        private void ApplySuggestionDelta(HashSet<string> removed)
+        {
+            if (removed == null || removed.Count == 0 || _report.CleanupSuggestions == null) return;
+            List<CleanupSuggestion> updated = new List<CleanupSuggestion>();
+            foreach (CleanupSuggestion suggestion in _report.CleanupSuggestions)
+            {
+                suggestion.Files = suggestion.Files
+                    .Where(f => !removed.Contains(f.Path))
+                    .OrderByDescending(f => f.SizeBytes)
+                    .ToList();
+                suggestion.ActionFiles = suggestion.ActionFiles
+                    .Where(f => !removed.Contains(f.Path))
+                    .OrderByDescending(f => f.SizeBytes)
+                    .ToList();
+                if (suggestion.Files.Count > 0) updated.Add(suggestion);
+            }
+            _report.CleanupSuggestions = updated
+                .OrderByDescending(s => s.SizeBytes)
+                .ToList();
         }
 
         private void ApplyDirectoryDelta(List<ScannedFile> deletedFiles)
@@ -2205,6 +2360,9 @@ namespace CleanWin
             if (_defaultRootsButton != null) _defaultRootsButton.Content = UiText("defaults");
             if (_allDrivesCheck != null) _allDrivesCheck.Content = UiText("allDrives");
             if (_extensionOnlyCheck != null) _extensionOnlyCheck.Content = UiText("extensionOnly");
+            if (_duplicateCheck != null) _duplicateCheck.Content = UiText("duplicateAnalysis");
+            if (_imageQualityCheck != null) _imageQualityCheck.Content = UiText("imageAnalysis");
+            if (_hardLinkCheck != null) _hardLinkCheck.Content = UiText("hardLinkAnalysis");
             if (_selectVisibleButton != null) _selectVisibleButton.Content = UiText("selectVisible");
             if (_clearSelectionButton != null) _clearSelectionButton.Content = UiText("clearSelection");
             if (_openButton != null) _openButton.Content = UiText("open");
@@ -2214,8 +2372,9 @@ namespace CleanWin
             if (_pieBackButton != null) _pieBackButton.Content = UiText("pieBack");
             if (_openPieRootButton != null) _openPieRootButton.Content = UiText("openCurrent");
             if (_categoryTab != null) _categoryTab.Header = UiText("tabCategory");
-            if (_tabs != null && _tabs.Items.Count > 1) ((TabItem)_tabs.Items[1]).Header = UiText("tabPie");
-            if (_tabs != null && _tabs.Items.Count > 2) ((TabItem)_tabs.Items[2]).Header = UiText("tabDirectories");
+            if (_cleanupTab != null) _cleanupTab.Header = UiText("tabCleanup");
+            if (_pieTab != null) _pieTab.Header = UiText("tabPie");
+            if (_directoryTab != null) _directoryTab.Header = UiText("tabDirectories");
             if (_softwareTab != null) _softwareTab.Header = UiText("tabSoftware");
             if (_environmentTab != null) _environmentTab.Header = UiText("tabEnvironment");
             ConfigureCategoryColumns(_categoryList);
@@ -2242,6 +2401,9 @@ namespace CleanWin
                     case "defaults": return "Default";
                     case "allDrives": return "Scan all fixed drives";
                     case "extensionOnly": return "Only scan specified extensions";
+                    case "duplicateAnalysis": return "Find duplicate files";
+                    case "imageAnalysis": return "Analyze similar/low-res images";
+                    case "hardLinkAnalysis": return "Detect hard links";
                     case "extensionHint": return "Example: jpg, png, zip, log";
                     case "ready": return "Ready";
                     case "searchHint": return "Search file name, extension or path";
@@ -2264,6 +2426,7 @@ namespace CleanWin
                     case "selectedPrefix": return "Selected";
                     case "items": return "items";
                     case "tabCategory": return "Categories";
+                    case "tabCleanup": return "Cleanup";
                     case "tabPie": return "Space Pie";
                     case "tabDirectories": return "Directories";
                     case "tabSoftware": return "Software";
@@ -2278,6 +2441,8 @@ namespace CleanWin
                     case "colCategory": return "Category";
                     case "colModified": return "Modified";
                     case "colPath": return "Path";
+                    case "colSuggestion": return "Suggestion";
+                    case "colDescription": return "Description";
                     case "colDirectory": return "Directory";
                     case "colFiles": return "Files";
                     case "colSensitive": return "Protection";
@@ -2362,6 +2527,9 @@ namespace CleanWin
                     case "defaults": return "預設";
                     case "allDrives": return "掃描所有固定磁碟";
                     case "extensionOnly": return "只掃描指定副檔名";
+                    case "duplicateAnalysis": return "識別重複檔案";
+                    case "imageAnalysis": return "分析相似/低解析圖片";
+                    case "hardLinkAnalysis": return "偵測硬連結";
                     case "extensionHint": return "例如：jpg, png, zip, log";
                     case "ready": return "準備就緒";
                     case "searchHint": return "搜尋檔名、副檔名或路徑";
@@ -2384,6 +2552,7 @@ namespace CleanWin
                     case "selectedPrefix": return "已選擇";
                     case "items": return "項";
                     case "tabCategory": return "分類瀏覽";
+                    case "tabCleanup": return "清理建議";
                     case "tabPie": return "空間圓餅圖";
                     case "tabDirectories": return "目錄排行";
                     case "tabSoftware": return "軟體占用";
@@ -2398,6 +2567,8 @@ namespace CleanWin
                     case "colCategory": return "分類";
                     case "colModified": return "修改時間";
                     case "colPath": return "路徑";
+                    case "colSuggestion": return "建議";
+                    case "colDescription": return "說明";
                     case "colDirectory": return "目錄";
                     case "colFiles": return "檔案數";
                     case "colSensitive": return "保護狀態";
@@ -2480,6 +2651,9 @@ namespace CleanWin
                 case "defaults": return "默认";
                 case "allDrives": return "扫描所有固定磁盘";
                 case "extensionOnly": return "只扫描指定扩展名";
+                case "duplicateAnalysis": return "识别重复文件";
+                case "imageAnalysis": return "分析相似/低分辨率图片";
+                case "hardLinkAnalysis": return "检测硬链接";
                 case "extensionHint": return "例如：jpg, png, zip, log";
                 case "ready": return "准备就绪";
                 case "searchHint": return "搜索文件名、扩展名或路径";
@@ -2502,6 +2676,7 @@ namespace CleanWin
                 case "selectedPrefix": return "已选择";
                 case "items": return "项";
                 case "tabCategory": return "分类浏览";
+                case "tabCleanup": return "清理建议";
                 case "tabPie": return "空间饼图";
                 case "tabDirectories": return "目录排行";
                 case "tabSoftware": return "软件占用";
@@ -2516,6 +2691,8 @@ namespace CleanWin
                 case "colCategory": return "分类";
                 case "colModified": return "修改时间";
                 case "colPath": return "路径";
+                case "colSuggestion": return "建议";
+                case "colDescription": return "说明";
                 case "colDirectory": return "目录";
                 case "colFiles": return "文件数";
                 case "colSensitive": return "保护状态";
@@ -2639,6 +2816,8 @@ namespace CleanWin
             }
             if (_selectionBadge != null) _selectionBadge.Background = _accentBrush;
             ApplyGridChrome(_fileGrid);
+            ApplyGridChrome(_suggestionGrid);
+            ApplyGridChrome(_cleanupFileGrid);
             ApplyGridChrome(_directoryGrid);
             ApplyGridChrome(_softwareGrid);
             ApplyGridChrome(_environmentGrid);
@@ -2875,6 +3054,26 @@ namespace CleanWin
         public string CountText
         {
             get { return Count.ToString("N0"); }
+        }
+    }
+
+    public sealed class SuggestionRow
+    {
+        public CleanupSuggestion Suggestion { get; private set; }
+        public string Title { get; private set; }
+        public string Count { get; private set; }
+        public string Size { get; private set; }
+        public string Description { get; private set; }
+
+        public SuggestionRow(CleanupSuggestion suggestion)
+        {
+            Suggestion = suggestion;
+            Title = suggestion.Title;
+            Count = suggestion.FileCount.ToString("N0");
+            Size = suggestion.SizeBytes.FormatBytes();
+            Description = suggestion.ActionFiles.Count == 0
+                ? suggestion.Description + "（仅查看）"
+                : suggestion.Description;
         }
     }
 

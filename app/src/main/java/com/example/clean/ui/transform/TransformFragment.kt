@@ -1,5 +1,6 @@
 package com.example.clean.ui.transform
 
+import android.graphics.Color
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
@@ -23,7 +24,9 @@ import com.example.clean.ui.common.CategorySummaryAdapter
 import com.example.clean.ui.common.DirectoryStatAdapter
 import com.example.clean.ui.common.FileActions
 import com.example.clean.ui.common.FileListAdapter
+import com.example.clean.ui.common.StoragePieChartView
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import java.io.File
 
 class TransformFragment : Fragment() {
 
@@ -121,6 +124,9 @@ class TransformFragment : Fragment() {
         binding.documentsButton.isEnabled = documentCount > 0
         binding.mediaButton.isEnabled = mediaCount > 0
         binding.cleanupButton.isEnabled = report.cleanupSuggestions.isNotEmpty()
+        val pieRoot = buildSpacePieRoot(report.files)
+        binding.spacePieCard.isVisible = pieRoot != null
+        binding.spacePieChart.submitRoot(pieRoot)
         categoryAdapter.submitList(report.summaries)
         directoryStatAdapter.submitList(report.directoryStats.take(8))
         fileAdapter.submitList(report.files.take(5))
@@ -150,6 +156,104 @@ class TransformFragment : Fragment() {
         return "$rootText；$skipText；$extensionText；$duplicateText；$imageQualityText；$hardLinkText。"
     }
 
+    private fun buildSpacePieRoot(files: List<ScannedFile>): StoragePieChartView.Node? {
+        if (files.isEmpty()) return null
+        val rootPath = viewModel.externalRootPath().replace('\\', '/').trimEnd('/')
+        val root = PieBucket(key = "root", label = "全部空间")
+        files.forEach { file ->
+            if (file.sizeBytes <= 0L) return@forEach
+            root.add(file)
+            val segments = directorySegments(file, rootPath)
+            val topLabel = segments.getOrNull(0)
+                ?: "根目录"
+            val top = root.child("root/$topLabel", topLabel).also { it.add(file) }
+
+            val secondLabel = segments.getOrNull(1)
+            if (secondLabel == null) {
+                top.child("${top.key}/category/${file.category.name}", file.category.title).add(file)
+            } else {
+                val second = top.child("${top.key}/$secondLabel", secondLabel).also { it.add(file) }
+                val thirdLabel = segments.getOrNull(2)
+                if (thirdLabel == null) {
+                    second.child("${second.key}/category/${file.category.name}", file.category.title).add(file)
+                } else {
+                    second.child("${second.key}/$thirdLabel", thirdLabel).add(file)
+                }
+            }
+        }
+        if (root.children.isEmpty()) return null
+
+        val palette = listOf(
+            Color.parseColor("#0F766E"),
+            Color.parseColor("#2563EB"),
+            Color.parseColor("#E11D48"),
+            Color.parseColor("#C97706"),
+            Color.parseColor("#7C3AED"),
+            Color.parseColor("#0891B2"),
+            Color.parseColor("#16A34A"),
+            Color.parseColor("#475569")
+        )
+        return root.toNode(palette, depth = 0, siblingIndex = 0)
+    }
+
+    private fun directorySegments(file: ScannedFile, rootPath: String): List<String> {
+        val normalizedPath = file.path.replace('\\', '/')
+        val directoryPath = if (normalizedPath.startsWith("$rootPath/")) {
+            val relativePath = normalizedPath.removePrefix("$rootPath/").trim('/')
+            relativePath.substringBeforeLast('/', missingDelimiterValue = "")
+        } else {
+            return File(file.path).parentFile
+                ?.name
+                ?.takeIf { it.isNotBlank() }
+                ?.let { listOf(it) }
+                .orEmpty()
+        }
+        if (directoryPath.isBlank()) return listOf("根目录")
+        return directoryPath
+            .split('/')
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+            .take(MAX_PIE_TREE_DEPTH)
+    }
+
+    private class PieBucket(
+        val key: String,
+        val label: String
+    ) {
+        var sizeBytes: Long = 0L
+            private set
+        var fileCount: Int = 0
+            private set
+        val children: LinkedHashMap<String, PieBucket> = linkedMapOf()
+
+        fun add(file: ScannedFile) {
+            sizeBytes += file.sizeBytes
+            fileCount += 1
+        }
+
+        fun child(key: String, label: String): PieBucket {
+            return children.getOrPut(key) { PieBucket(key, label) }
+        }
+
+        fun toNode(
+            palette: List<Int>,
+            depth: Int,
+            siblingIndex: Int
+        ): StoragePieChartView.Node {
+            val childNodes = children.values
+                .sortedByDescending { it.sizeBytes }
+                .mapIndexed { index, child -> child.toNode(palette, depth + 1, index) }
+            return StoragePieChartView.Node(
+                key = key,
+                label = label,
+                sizeBytes = sizeBytes,
+                fileCount = fileCount,
+                color = palette[(siblingIndex + depth * 2) % palette.size],
+                children = childNodes
+            )
+        }
+    }
+
     private fun confirmDeleteFile(file: ScannedFile) {
         val base = "将把 ${file.name} 移入回收站，可稍后恢复。"
         val message = StorageSafety.warningFor(listOf(file))?.let { "$base\n\n$it" } ?: base
@@ -159,5 +263,9 @@ class TransformFragment : Fragment() {
             .setNegativeButton("取消", null)
             .setPositiveButton("移入回收站") { _, _ -> viewModel.deleteFiles(listOf(file)) }
             .show()
+    }
+
+    private companion object {
+        const val MAX_PIE_TREE_DEPTH = 3
     }
 }

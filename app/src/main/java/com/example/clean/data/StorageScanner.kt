@@ -439,7 +439,14 @@ class StorageScanner(private val context: Context) {
                 if (!source.exists() || !source.isFile) return@runCatching false
                 if (move && source.renameTo(destination)) return@runCatching true
                 source.copyTo(destination, overwrite = false)
-                if (move) source.delete() else true
+                if (!move) {
+                    true
+                } else if (source.delete()) {
+                    true
+                } else {
+                    destination.delete()
+                    false
+                }
             }.getOrDefault(false)
 
             if (ok) {

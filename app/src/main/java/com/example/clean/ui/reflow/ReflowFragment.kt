@@ -4,8 +4,10 @@ import android.content.Context
 import android.content.res.ColorStateList
 import android.os.Bundle
 import android.text.Editable
+import android.text.TextUtils
 import android.text.TextWatcher
 import android.view.LayoutInflater
+import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.InputMethodManager
@@ -29,6 +31,7 @@ import com.example.clean.databinding.FragmentReflowBinding
 import com.example.clean.ui.common.FileActions
 import com.example.clean.ui.common.FileGridAdapter
 import com.example.clean.ui.common.FileListAdapter
+import com.google.android.material.button.MaterialButton
 import com.google.android.material.chip.Chip
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import java.io.File
@@ -54,6 +57,7 @@ class ReflowFragment : Fragment() {
     private var selectionBarShown = false
     private var listRefreshing = false
     private var pendingScrollToTop = false
+    private var filterPanelCollapsed = false
     private var visibleFilesJob: Job? = null
     private var lastRefreshKey: String? = null
 
@@ -66,6 +70,7 @@ class ReflowFragment : Fragment() {
         _binding = FragmentReflowBinding.inflate(inflater, container, false)
         setupAdapters()
         setupActions()
+        setupLandscapeFilterPanel()
         rebuildSortChips()
         viewModel.state.observe(viewLifecycleOwner, ::bindState)
         return binding.root
@@ -130,6 +135,51 @@ class ReflowFragment : Fragment() {
                 refreshVisibleFiles(scrollToTop = true)
             }
         })
+    }
+
+    private fun setupLandscapeFilterPanel() {
+        val toggle = binding.root.findViewById<MaterialButton>(R.id.filter_panel_toggle) ?: return
+        if (toggle.visibility == View.GONE) return
+        toggle.setOnClickListener {
+            filterPanelCollapsed = !filterPanelCollapsed
+            updateLandscapeFilterPanel()
+        }
+        updateLandscapeFilterPanel()
+    }
+
+    private fun updateLandscapeFilterPanel() {
+        val panel = binding.root.findViewById<View>(R.id.filter_panel) ?: return
+        val toggle = binding.root.findViewById<MaterialButton>(R.id.filter_panel_toggle) ?: return
+        val expanded = !filterPanelCollapsed
+        val targetX = if (expanded) 294f.dp() else 0f
+        toggle.text = if (expanded) "‹" else "筛"
+        toggle.contentDescription = if (expanded) "收起筛选栏" else "展开筛选栏"
+        toggle.animate().cancel()
+        toggle.animate()
+            .translationX(targetX)
+            .setDuration(180L)
+            .start()
+
+        panel.animate().cancel()
+        if (expanded) {
+            panel.isVisible = true
+            panel.alpha = 0f
+            panel.animate()
+                .alpha(1f)
+                .setDuration(160L)
+                .start()
+        } else {
+            panel.animate()
+                .alpha(0f)
+                .setDuration(130L)
+                .withEndAction {
+                    val safeBinding = _binding ?: return@withEndAction
+                    val safePanel = safeBinding.root.findViewById<View>(R.id.filter_panel) ?: return@withEndAction
+                    safePanel.isVisible = false
+                    safePanel.alpha = 1f
+                }
+                .start()
+        }
     }
 
     private fun bindState(state: StorageUiState) {
@@ -441,16 +491,33 @@ class ReflowFragment : Fragment() {
         }
     }
 
+    private fun isLandscapeFilterPanelActive(): Boolean {
+        val toggle = _binding?.root?.findViewById<View>(R.id.filter_panel_toggle) ?: return false
+        return toggle.visibility != View.GONE
+    }
+
     private fun Chip.applyFilterChipStyle() {
+        val sidePanelStyle = isLandscapeFilterPanelActive()
         val checkedState = intArrayOf(android.R.attr.state_checked)
         val defaultState = intArrayOf()
         val states = arrayOf(checkedState, defaultState)
-        chipMinHeight = 34f.dp()
-        chipStartPadding = 12f.dp()
-        chipEndPadding = 12f.dp()
+        chipMinHeight = if (sidePanelStyle) 42f.dp() else 34f.dp()
+        chipStartPadding = if (sidePanelStyle) 14f.dp() else 12f.dp()
+        chipEndPadding = if (sidePanelStyle) 14f.dp() else 12f.dp()
         textStartPadding = 0f
         textEndPadding = 0f
         chipStrokeWidth = 1f.dp()
+        if (sidePanelStyle) {
+            layoutParams = ViewGroup.MarginLayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+            chipCornerRadius = 0f
+            minWidth = 0
+            gravity = Gravity.CENTER
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        }
         setCheckedIconVisible(false)
         chipBackgroundColor = ColorStateList(
             states,

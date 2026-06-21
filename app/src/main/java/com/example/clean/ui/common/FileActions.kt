@@ -3,6 +3,7 @@ package com.example.clean.ui.common
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.webkit.MimeTypeMap
 import android.view.ViewGroup
 import android.widget.FrameLayout
@@ -31,7 +32,10 @@ object FileActions {
     }
 
     private fun openExternal(context: Context, file: ScannedFile) {
-        val uri = file.toContentUri(context)
+        val uri = file.toContentUriOrNull(context) ?: run {
+            Toast.makeText(context, "无法访问此文件，可能已被移动或删除。", Toast.LENGTH_SHORT).show()
+            return
+        }
         val intent = Intent(Intent.ACTION_VIEW).apply {
             setDataAndType(uri, file.mimeType())
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -48,21 +52,29 @@ object FileActions {
     }
 
     fun share(context: Context, file: ScannedFile) {
-        val uri = file.toContentUri(context)
+        val uri = file.toContentUriOrNull(context) ?: run {
+            Toast.makeText(context, "无法分享此文件，可能已被移动或删除。", Toast.LENGTH_SHORT).show()
+            return
+        }
         val intent = Intent(Intent.ACTION_SEND).apply {
             type = file.mimeType()
             putExtra(Intent.EXTRA_STREAM, uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        context.startActivity(Intent.createChooser(intent, "分享文件"))
+        runCatching { context.startActivity(Intent.createChooser(intent, "分享文件")) }
+            .onFailure { Toast.makeText(context, "没有找到可以分享此文件的应用。", Toast.LENGTH_SHORT).show() }
     }
 
-    private fun ScannedFile.toContentUri(context: Context) =
-        FileProvider.getUriForFile(
-            context,
-            "${context.packageName}.fileprovider",
-            File(path)
-        )
+    private fun ScannedFile.toContentUriOrNull(context: Context): Uri? =
+        runCatching {
+            val source = File(path)
+            if (!source.exists()) return@runCatching null
+            FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.fileprovider",
+                source
+            )
+        }.getOrNull()
 
     private fun ScannedFile.mimeType(): String {
         return MimeTypeMap.getSingleton()

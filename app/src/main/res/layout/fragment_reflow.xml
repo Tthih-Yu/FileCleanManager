@@ -51,7 +51,8 @@
                     android:layout_weight="1"
                     android:fillViewport="false"
                     android:overScrollMode="never"
-                    android:scrollbars="none">
+                    android:scrollbars="none"
+                    tools:viewBindingType="android.view.ViewGroup">
 
                     <com.google.android.material.chip.ChipGroup
                         android:id="@+id/category_chip_group"
@@ -96,7 +97,8 @@
                     android:layout_weight="1"
                     android:fillViewport="false"
                     android:overScrollMode="never"
-                    android:scrollbars="none">
+                    android:scrollbars="none"
+                    tools:viewBindingType="android.view.ViewGroup">
 
                     <com.google.android.material.chip.ChipGroup
                         android:id="@+id/sort_chip_group"
@@ -356,4 +358,10 @@
             tools:itemCount="8"
             tools:listitem="@layout/item_file_grid" />
     </FrameLayout>
+
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/filter_panel_toggle"
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        android:visibility="gone" />
 </LinearLayout>
